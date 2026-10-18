@@ -8,7 +8,7 @@
 # Run it with the compose file in deploy/, see docs/DEPLOY.md.
 
 # ---- 1. Web UI ----
-FROM node:lts-alpine AS web
+FROM node:24-alpine AS web
 WORKDIR /src/frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -22,7 +22,7 @@ COPY scripts/precompress.sh /usr/local/bin/precompress.sh
 RUN apk add --no-cache brotli && precompress.sh dist
 
 # ---- 2. Server binary (pure Go: no C toolchain, fully static) ----
-FROM golang:1-alpine AS server
+FROM golang:1.27-alpine AS server
 # Pure Go throughout (SQLite included): no C toolchain in this image.
 ENV CGO_ENABLED=0
 WORKDIR /src/backend
@@ -36,7 +36,7 @@ COPY --from=web /src/frontend/dist/ internal/webui/dist/
 RUN go build -trimpath -ldflags="-s -w" -o /out/nook ./cmd/nook
 
 # ---- 3. Runtime ----
-FROM alpine:3
+FROM alpine:3.24
 RUN apk add --no-cache ca-certificates tzdata \
  && addgroup -S nook && adduser -S -G nook -h /data nook \
  && mkdir -p /data && chown nook:nook /data

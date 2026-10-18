@@ -72,7 +72,14 @@ func (a accountsAPI) sendLink(to, subject, intro, param, token string) {
 		return
 	}
 	link := a.publicURL + "/?" + param + "=" + url.QueryEscape(token)
-	body := intro + "\n\n" + link + "\n\nIf you didn't ask for this, you can ignore this email.\n\n— Nook"
+	a.sendMail(to, subject, intro+"\n\n"+link+"\n\nIf you didn't ask for this, you can ignore this email.\n\n— Nook")
+}
+
+// sendMail sends in the background, like sendLink.
+func (a accountsAPI) sendMail(to, subject, body string) {
+	if a.mailer == nil {
+		return
+	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
@@ -165,7 +172,7 @@ func (a accountsAPI) registerHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := a.users.GetByEmail(r.Context(), n.Email); err == nil {
-		http.Error(w, "email already registered", http.StatusConflict)
+		a.emailTaken(w, r, n.Email, req.Password, req.Invite)
 		return
 	}
 
@@ -198,7 +205,7 @@ func (a accountsAPI) registerHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "username already taken", http.StatusConflict)
 		return
 	case errors.Is(err, users.ErrEmailTaken):
-		http.Error(w, "email already registered", http.StatusConflict)
+		a.emailTaken(w, r, n.Email, "", req.Invite)
 		return
 	case err != nil:
 		internalError(w, err)
@@ -226,6 +233,29 @@ func (a accountsAPI) registerHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusCreated, auth.NewUserInfo(u))
+}
+
+// emailTaken answers a sign-up for an address that already has an
+// account. In approval mode (the public-facing setup) the answer is the
+// same 202 a new sign-up gets, after the same password-hashing cost, and
+// the address's owner is told by email instead -- so the endpoint can't
+// be used to find out which addresses have accounts. With an invite (an
+// admin-issued link) or in open mode the conflict is reported plainly:
+// open mode logs a new account in at once, so it can't hide this anyway.
+func (a accountsAPI) emailTaken(w http.ResponseWriter, r *http.Request, email, password, invite string) {
+	if a.registration != RegApproval || invite != "" {
+		http.Error(w, "email already registered", http.StatusConflict)
+		return
+	}
+	if password != "" {
+		_, _ = auth.HashPassword(password)
+	}
+	slog.Info("sign-up for an existing address", "event", "register_existing_email", "ip", httpx.ClientIP(r))
+	a.sendMail(email, "Nook – sign-up attempt",
+		"Someone tried to create a Nook account with this email address, which already has one.\n\n"+
+			"If it was you, sign in, or use \"Forgot password\" on the sign-in page: "+a.publicURL+
+			"\n\nIf it wasn't you, you can ignore this email; nothing was changed.\n\n— Nook")
+	httpx.WriteJSON(w, http.StatusAccepted, map[string]any{"pending": true})
 }
 
 // POST /api/auth/verify-email {token} (public)
@@ -387,6 +417,10 @@ func (a accountsAPI) updatePreferencesHandler(w http.ResponseWriter, r *http.Req
 		return
 	}
 	prefs, err := a.users.MergePreferences(r.Context(), auth.UserIDFromContext(r.Context()), patch)
+	if errors.Is(err, users.ErrPreferencesTooLarge) {
+		http.Error(w, "preferences too large", http.StatusRequestEntityTooLarge)
+		return
+	}
 	if err != nil {
 		internalError(w, err)
 		return

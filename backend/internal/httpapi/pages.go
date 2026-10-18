@@ -42,6 +42,12 @@ func (a pagesAPI) authorizePageFull(w http.ResponseWriter, r *http.Request, page
 	return authorizePageWith(w, r, a.perm, a.pages.GetByID, pageID, minRole)
 }
 
+// authorizeArchivedPage is authorizePage that also accepts an archived
+// page: only for restoring or permanently deleting one.
+func (a pagesAPI) authorizeArchivedPage(w http.ResponseWriter, r *http.Request, pageID, minRole string) (pages.Page, bool) {
+	return authorizeAnyPage(w, r, a.perm, a.pages.GetMetaByID, pageID, minRole)
+}
+
 // authorizeSpace checks the caller holds at least minRole in spaceID,
 // writing the response itself on failure (same 404-for-both convention
 // as authorizePage). Used by the create/list-tree handlers, which have
@@ -171,6 +177,10 @@ func (a pagesAPI) createPageHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		if !pages.CanHold(parent.Kind, req.Kind) {
 			http.Error(w, "a collection can't be placed there", http.StatusBadRequest)
+			return
+		}
+		if parent.ArchivedAt != nil {
+			http.Error(w, "parent page is archived; restore it first", http.StatusConflict)
 			return
 		}
 	}
@@ -421,6 +431,10 @@ func (a pagesAPI) movePageHandler(w http.ResponseWriter, r *http.Request) {
 		parent, err := a.pages.GetMetaByID(r.Context(), *req.ParentPageID)
 		if err == nil && !pages.CanHold(parent.Kind, page.Kind) {
 			http.Error(w, "a collection can't be placed there", http.StatusBadRequest)
+			return
+		}
+		if err == nil && parent.ArchivedAt != nil {
+			http.Error(w, "parent page is archived; restore it first", http.StatusConflict)
 			return
 		}
 		// Not found etc.: Move below reports it.

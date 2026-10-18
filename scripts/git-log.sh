@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Dumps the repo's commit history in a readable form, oldest first (so it
-# reads in the same order as DEVLOG.md).
+# Dumps the repo's commit history in a readable form, oldest first.
 #
 # Usage:
 #   scripts/git-log.sh              # hash, date, message

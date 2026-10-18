@@ -39,7 +39,7 @@ func (a archiveAPI) listHandler(w http.ResponseWriter, r *http.Request) {
 
 // POST /api/pages/{pageID}/restore (editor+)
 func (a archiveAPI) restorePageHandler(w http.ResponseWriter, r *http.Request) {
-	page, ok := a.pages.authorizePage(w, r, r.PathValue("pageID"), spaces.RoleEditor)
+	page, ok := a.pages.authorizeArchivedPage(w, r, r.PathValue("pageID"), spaces.RoleEditor)
 	if !ok {
 		return
 	}
@@ -144,7 +144,7 @@ func (a archiveAPI) restoreGroupHandler(w http.ResponseWriter, r *http.Request) 
 
 // DELETE /api/archive/pages/{pageID} (editor+): permanent.
 func (a archiveAPI) deletePageHandler(w http.ResponseWriter, r *http.Request) {
-	page, ok := a.pages.authorizePage(w, r, r.PathValue("pageID"), spaces.RoleEditor)
+	page, ok := a.pages.authorizeArchivedPage(w, r, r.PathValue("pageID"), spaces.RoleEditor)
 	if !ok {
 		return
 	}

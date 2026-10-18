@@ -66,6 +66,9 @@ Then open `http://<server-ip>:8080`.
 [docs/DEPLOY.md](docs/DEPLOY.md) covers backups, updates, and reaching
 Nook from anywhere safely (Cloudflare Tunnel with Cloudflare Access in
 front, or your own reverse proxy).
+[SECURITY.md](SECURITY.md) describes the security model, how to verify
+it, and known limitations; [docs/AUTHORIZATION.md](docs/AUTHORIZATION.md)
+lists who may call each API route.
 
 ## Development
 

@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"net/http"
+	"strings"
 	"time"
 
 	"nook/internal/auth"
@@ -43,7 +44,12 @@ func (a collabAPI) collabHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	a.hub.Serve(w, r, page.ID, userID, !canEdit, a.stillAllowed(cookie.Value, userID, page.ID, canEdit))
+	_, user, ok := a.auth.ActiveSession(r.Context(), cookie.Value)
+	if !ok {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	a.hub.Serve(w, r, page.ID, userID, user.DisplayName, !canEdit, a.stillAllowed(cookie.Value, userID, page.ID, canEdit))
 }
 
 // stillAllowed re-checks, for an open connection, everything collabHandler
@@ -68,4 +74,39 @@ func (a collabAPI) stillAllowed(token, userID, pageID string, canEdit bool) func
 		ok, err := a.perm.CanAccessSpace(ctx, userID, page.SpaceID, role)
 		return err == nil && ok
 	}
+}
+
+// recheckCollab re-runs the access check of every open realtime
+// connection right after a successful request that can take access
+// away, so a removed member's editor closes at once instead of at the
+// next ping.
+func recheckCollab(hub *collab.Hub, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet || r.Method == http.MethodHead || !revokesAccess(r.Method, r.URL.Path) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+		next.ServeHTTP(rec, r)
+		if rec.status < 400 {
+			// Not r.Context(): a request near its timeout, or one whose
+			// client left, would fail every check and close everyone.
+			hub.Recheck(context.WithoutCancel(r.Context()))
+		}
+	})
+}
+
+func revokesAccess(method, p string) bool {
+	for _, prefix := range []string{"/api/admin/", "/api/archive/", "/api/me/sessions", "/api/me/password", "/api/auth/logout", "/api/auth/reset"} {
+		if strings.HasPrefix(p, prefix) {
+			return true
+		}
+	}
+	if strings.HasSuffix(p, "/move") || (strings.HasPrefix(p, "/api/groups/") && strings.Contains(p, "/members/")) {
+		return true
+	}
+	// Archiving a group, space or page: DELETE on the resource itself.
+	parts := strings.Split(strings.Trim(p, "/"), "/")
+	return method == http.MethodDelete && len(parts) == 3 &&
+		(parts[1] == "groups" || parts[1] == "spaces" || parts[1] == "pages")
 }

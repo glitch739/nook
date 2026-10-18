@@ -33,8 +33,9 @@ type Limiter struct {
 	// client IP (httpx.ClientIP), the original behavior.
 	Key func(r *http.Request) string
 
-	mu      sync.Mutex
-	buckets map[string]*entry
+	mu        sync.Mutex
+	buckets   map[string]*entry
+	lastSweep time.Time
 }
 
 type entry struct {
@@ -47,6 +48,9 @@ type entry struct {
 // eligible for eviction (see Allow) so memory doesn't grow unboundedly
 // with the number of distinct IPs seen over the process's lifetime —
 // this matters once Nook is publicly reachable, not just for local dev.
+// sweepEvery: how often Allow evicts stale buckets; a var so tests can shorten it.
+var sweepEvery = time.Minute
+
 func New(r rate.Limit, burst int, ttl time.Duration) *Limiter {
 	return &Limiter{
 		rate:    r,
@@ -87,9 +91,14 @@ func (l *Limiter) Allow(key string) bool {
 	}
 	e.lastSeen = now
 
-	for k, other := range l.buckets {
-		if k != key && now.Sub(other.lastSeen) > l.ttl {
-			delete(l.buckets, k)
+	// Sweep at most once per sweepEvery: walking every bucket on every
+	// request made a flood from many addresses cost O(n) per request.
+	if now.Sub(l.lastSweep) >= sweepEvery {
+		l.lastSweep = now
+		for k, other := range l.buckets {
+			if k != key && now.Sub(other.lastSeen) > l.ttl {
+				delete(l.buckets, k)
+			}
 		}
 	}
 

@@ -77,11 +77,16 @@ type room struct {
 
 type conn struct {
 	userID   string
+	name     string // shown on this user's cursor, set by the server
 	readonly bool
-	send     chan frame
-	closed   chan struct{}
-	once     sync.Once
-	lastAct  time.Time
+	allowed  func(context.Context) bool
+	// client is the awareness client ID this connection speaks for.
+	client    uint64
+	hasClient bool
+	send      chan frame
+	closed    chan struct{}
+	once      sync.Once
+	lastAct   time.Time
 }
 
 type frame struct {
@@ -101,6 +106,45 @@ func (c *conn) enqueue(f frame) {
 }
 
 func (c *conn) close() { c.once.Do(func() { close(c.closed) }) }
+
+func (c *conn) isClosed() bool {
+	select {
+	case <-c.closed:
+		return true
+	default:
+		return false
+	}
+}
+
+// Recheck re-runs every open connection's access check now and closes
+// the ones that fail, instead of waiting for the next ping. Each close
+// happens under its room's lock, so once Recheck returns no further
+// update from a closed connection is stored. Called after requests that
+// can take access away (see httpapi).
+func (h *Hub) Recheck(ctx context.Context) {
+	h.mu.Lock()
+	rooms := make([]*room, 0, len(h.rooms))
+	for _, r := range h.rooms {
+		rooms = append(rooms, r)
+	}
+	h.mu.Unlock()
+	for _, r := range rooms {
+		r.mu.Lock()
+		conns := make([]*conn, 0, len(r.conns))
+		for c := range r.conns {
+			conns = append(conns, c)
+		}
+		r.mu.Unlock()
+		for _, c := range conns {
+			if c.allowed == nil || c.allowed(ctx) {
+				continue
+			}
+			r.mu.Lock()
+			c.close()
+			r.mu.Unlock()
+		}
+	}
+}
 
 func (c *conn) text(v any) {
 	b, _ := json.Marshal(v)
@@ -155,13 +199,13 @@ func (h *Hub) leave(r *room, c *conn) {
 // caller has already authenticated the user and checked access.
 // allowed, if non-nil, is re-checked on every ping; false closes the
 // connection (access revoked, account disabled, page archived, ...).
-func (h *Hub) Serve(w http.ResponseWriter, r *http.Request, pageID, userID string, readonly bool, allowed func(context.Context) bool) {
+func (h *Hub) Serve(w http.ResponseWriter, r *http.Request, pageID, userID, name string, readonly bool, allowed func(context.Context) bool) {
 	ws, err := websocket.Accept(w, r, nil) // default: same-origin only
 	if err != nil {
 		return
 	}
 	ws.SetReadLimit(maxMessage)
-	c := &conn{userID: userID, readonly: readonly, send: make(chan frame, sendQueue), closed: make(chan struct{})}
+	c := &conn{userID: userID, name: name, readonly: readonly, allowed: allowed, send: make(chan frame, sendQueue), closed: make(chan struct{})}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
@@ -217,7 +261,9 @@ func (h *Hub) Serve(w http.ResponseWriter, r *http.Request, pageID, userID strin
 			return
 		}
 		if err := h.handle(ctx, rm, c, typ, data); err != nil {
-			slog.Warn("collab message rejected", "err", err, "page_id", pageID, "user_id", userID)
+			if !errors.Is(err, errClosed) {
+				slog.Warn("collab message rejected", "err", err, "page_id", pageID, "user_id", userID)
+			}
 			c.close()
 			return
 		}
@@ -260,7 +306,10 @@ func (h *Hub) join(ctx context.Context, rm *room, c *conn) error {
 	return nil
 }
 
-var errBadMessage = errors.New("collab: malformed message")
+var (
+	errBadMessage = errors.New("collab: malformed message")
+	errClosed     = errors.New("collab: connection closed")
+)
 
 func (h *Hub) handle(ctx context.Context, rm *room, c *conn, typ websocket.MessageType, data []byte) error {
 	if typ == websocket.MessageBinary {
@@ -269,10 +318,15 @@ func (h *Hub) handle(ctx context.Context, rm *room, c *conn, typ websocket.Messa
 		}
 		switch data[0] {
 		case msgAwareness:
+			update := c.sanitizeAwareness(data[1:])
+			if update == nil {
+				return nil
+			}
+			f := frame{websocket.MessageBinary, append([]byte{msgAwareness}, update...)}
 			rm.mu.Lock()
 			for o := range rm.conns {
 				if o != c {
-					o.enqueue(frame{websocket.MessageBinary, data})
+					o.enqueue(f)
 				}
 			}
 			rm.mu.Unlock()
@@ -316,6 +370,9 @@ func (h *Hub) handle(ctx context.Context, rm *room, c *conn, typ websocket.Messa
 		}
 		rm.mu.Lock()
 		defer rm.mu.Unlock()
+		if c.isClosed() {
+			return errClosed
+		}
 		if !rm.inited || m.Upto <= rm.upto || m.Upto > rm.maxSeq {
 			return nil // stale or premature; another snapshot will come
 		}
@@ -338,6 +395,10 @@ func (h *Hub) applyUpdate(ctx context.Context, rm *room, c *conn, update []byte)
 		return errBadMessage
 	}
 	rm.mu.Lock()
+	if c.isClosed() { // access revoked meanwhile (Recheck)
+		rm.mu.Unlock()
+		return errClosed
+	}
 	seq := rm.maxSeq + 1
 	if err := h.store.Append(ctx, rm.id, seq, update, c.userID); err != nil {
 		rm.mu.Unlock()

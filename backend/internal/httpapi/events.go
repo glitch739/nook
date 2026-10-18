@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"nook/internal/auth"
 	"nook/internal/events"
 )
 
@@ -13,8 +14,9 @@ import (
 // browser reloads its sidebar) and "event: data" whenever database
 // cells, columns or select options changed (open database views and
 // row pages re-fetch). No data about the change itself is sent, so
-// nobody learns about spaces they can't see.
-func eventsHandler(hub *events.Hub) http.HandlerFunc {
+// nobody learns about spaces they can't see. The session is re-checked
+// on every heartbeat, so a logged-out or disabled account's stream ends.
+func eventsHandler(hub *events.Hub, a *auth.Handler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		flusher, ok := w.(http.Flusher)
 		if !ok {
@@ -33,13 +35,16 @@ func eventsHandler(hub *events.Hub) http.HandlerFunc {
 
 		// A comment every 25 s keeps proxies (Cloudflare closes idle
 		// connections after ~100 s) from dropping the stream.
-		heartbeat := time.NewTicker(25 * time.Second)
+		heartbeat := time.NewTicker(sseHeartbeat)
 		defer heartbeat.Stop()
 		for {
 			select {
 			case <-r.Context().Done():
 				return
 			case <-heartbeat.C:
+				if cookie, err := r.Cookie(auth.SessionCookieName); err != nil || !stillSignedIn(r, a, cookie.Value) {
+					return
+				}
 				if _, err := w.Write([]byte(": ping\n\n")); err != nil {
 					return
 				}
@@ -132,4 +137,12 @@ func (s *statusRecorder) WriteHeader(code int) {
 func (s *statusRecorder) Write(b []byte) (int, error) {
 	s.wrote = true
 	return s.ResponseWriter.Write(b)
+}
+
+// sseHeartbeat paces keep-alives and the session re-check; a var for tests.
+var sseHeartbeat = 25 * time.Second
+
+func stillSignedIn(r *http.Request, a *auth.Handler, token string) bool {
+	_, _, ok := a.ActiveSession(r.Context(), token)
+	return ok
 }

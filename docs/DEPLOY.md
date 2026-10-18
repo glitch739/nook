@@ -121,6 +121,22 @@ docker compose up -d
 
 When you are happy with the result, delete `data-before-restore`.
 
+**What a backup checks.** `nook backup` refuses to count a backup that
+couldn't be restored: the database snapshot must pass SQLite's
+`integrity_check`, and every cover, image and attachment the snapshot
+refers to must be in the archive. A file deleted in the moment between
+the two steps gets one retry. If files are still missing, the archive is
+kept but the command exits with an error naming them (`backup.log`, or
+the cron mail), and older backups are not pruned.
+
+**Restore drill.** `scripts/restore-drill.sh <image>` (in the source
+repo) runs the whole cycle on throwaway data: a temporary Nook
+container, test users and content with an image and an attachment,
+`nook backup`, extraction into a second container, then checks of
+content, file checksums, permissions and integrity. It never touches
+`~/applications/nook`. CI runs it on every change. Run it after each
+image build, before deploying.
+
 `migration/` holds the one-time snapshot taken when the data moved over
 from the old development server on 2026-10-02. Keep it until the first
 weeks of Docker use went fine.
@@ -222,10 +238,11 @@ return `200`, and `/` and `/api/me` still return `302` to Access.
 
 ### 6. Switch Nook to internet mode (server)
 
-Edit `~/applications/nook/.env` (`nano .env`). Delete these three lines:
+Edit `~/applications/nook/.env` (`nano .env`). Delete these lines:
 
 ```
 NOOK_PUBLIC_URL=http://<server-ip>:8080
+NOOK_PUBLISH=8080
 NOOK_COOKIE_SECURE=false
 NOOK_DEV_MAIL=log
 ```
@@ -234,7 +251,6 @@ and add:
 
 ```
 NOOK_PUBLIC_URL=https://nook.example.com
-NOOK_PUBLISH=127.0.0.1:8080
 CLOUDFLARE_TUNNEL_TOKEN=<the token from step 4>
 ```
 
@@ -243,7 +259,8 @@ What this changes:
   sign-ups need an admin's approval (already set in `.env` since
   2026-10-02 as `NOOK_REGISTRATION=approval`); admins see a "waiting"
   badge next to their name.
-- `NOOK_PUBLISH=127.0.0.1:8080` stops the home network from reaching
+- Without `NOOK_PUBLISH`, the port is published on `127.0.0.1` only
+  (the compose default), which stops the home network from reaching
   Nook directly. Docker's published ports go around the ufw firewall,
   so this is the setting that actually closes the direct way in. From
   now on, use the https address at home too.
@@ -305,3 +322,70 @@ What to do:
    `docker compose --profile tunnel up -d`.
 6. If data was changed or deleted, restore the last good backup from
    before the incident.
+
+---
+
+## Operations reference
+
+### Resource limits
+
+The compose file caps Nook at 512 MB of memory and 256 processes, and
+cloudflared at 256 MB and 128 processes; Tika has its own 2 GB / 2 CPU
+cap. Measured on 2026-10-18 with the production image: about 10 MB idle;
+324 MB at the worst moment of a load test with 20 parallel logins, four
+parallel 25 MB uploads, ZIP exports and e-mail previews. Most of that
+is password hashing (argon2id uses 64 MB per hash, at most two at once;
+further logins wait their turn). `GOMEMLIMIT=400MiB` makes the Go
+runtime collect garbage harder before the cap is reached. If
+the cap is ever reached, the kernel stops the container and Docker
+restarts it (`restart: unless-stopped`); committed data is safe because
+every write is a SQLite transaction.
+
+### Upgrading and rolling back
+
+- Nook: build a new image, run the restore drill against it, take a
+  backup, `docker compose up -d` (Part A, "Changing Nook"). Database
+  migrations only go forward, so rolling back to an older image also
+  means restoring the backup taken before the upgrade.
+- cloudflared is pinned to a version and digest in
+  `docker-compose.yml`. To update: look up the new release on Docker
+  Hub, `docker pull cloudflare/cloudflared:<version>`, put the version
+  and the digest from `docker image inspect` into the compose file, and
+  `docker compose --profile tunnel up -d`. Roll back by restoring the
+  previous line.
+- The Dockerfile's base images are pinned to minor versions
+  (`node:24-alpine`, `golang:1.27-alpine`, `alpine:3.24`), so a rebuild
+  picks up security patches but not a new major or minor release.
+  Raise them deliberately, then run CI and the drills.
+
+### Origin exposure
+
+Nook's port is published on `127.0.0.1` only unless `NOOK_PUBLISH`
+says otherwise, so on an internet-facing install the only way in is
+through Cloudflare Access and the tunnel. Docker-published ports bypass
+ufw, which is why this matters. Only the cloudflared container may set
+`X-Forwarded-For` (`NOOK_TRUSTED_PROXIES` is its fixed address), so
+client IPs in logs, rate limits and lockouts can't be spoofed by
+anything else. Check with `ss -ltn | grep 8080`: it should show
+`127.0.0.1:8080`.
+
+### How it fails
+
+Checked with `scripts/failure-drill.sh <image>` on throwaway
+containers:
+
+- **Disk full:** uploads fail with an error, no partial file is left,
+  the server stays up, existing pages stay readable and the database
+  passes its integrity check. Free space, nothing else to do.
+- **Upload cut off:** no partial file and no database row are left.
+- **Restart:** SIGTERM drains requests (log: `shutting down`, then
+  `stopped`); sessions and content survive.
+- **Tika unreachable:** uploads and downloads still work; text
+  extraction retries after 1 minute, 10 minutes and 1 hour, and only
+  then marks the file "not searchable" (its name stays searchable).
+- **Data directory not writable, or a corrupt database file:** the
+  container refuses to start and logs the reason at error level; it
+  never runs on a database it can't use.
+- Logs never contain the admin password, session tokens or one-time
+  link tokens (except with `NOOK_DEV_MAIL=log`, which is for LAN tests
+  only).

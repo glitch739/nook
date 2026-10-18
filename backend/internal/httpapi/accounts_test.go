@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -88,7 +89,7 @@ func newTestEnv(t *testing.T, registration string) *testEnv {
 	cs := collab.NewStore(conn)
 	idx := &fakeIndex{}
 	h := NewMux(Deps{
-		Collab: cs, FileIndex: idx, Docs: fakeDocs{},
+		Collab: cs, CollabHub: collab.NewHub(cs, collab.Hooks{}), FileIndex: idx, Docs: fakeDocs{},
 		Assets: as,
 		Auth:   auth.NewHandler(us, auth.NewSessionStore(conn), false), Users: us,
 		Spaces: spaces.NewStore(conn), Groups: groups.NewStore(conn), Pages: pages.NewStore(conn),
@@ -327,6 +328,18 @@ func TestPreferences(t *testing.T) {
 	e.do(t, bob, "GET", "/api/me/preferences", nil, &bobs)
 	if len(bobs) != 0 {
 		t.Fatalf("bob sees %v", bobs)
+	}
+
+	// Many small saves can't grow the stored object without limit.
+	code := 0
+	for i := 0; i < 40 && code != 413; i++ {
+		code = e.do(t, alice, "PUT", "/api/me/preferences", m{fmt.Sprint("k", i): strings.Repeat("a", 3000)}, nil)
+	}
+	if code != 413 {
+		t.Fatalf("growing preferences = %d, want 413", code)
+	}
+	if code := e.do(t, alice, "PUT", "/api/me/preferences", m{"k0": nil}, nil); code != 200 {
+		t.Fatalf("removing a key at the limit = %d, want 200", code)
 	}
 
 	// Not an object: rejected.

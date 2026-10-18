@@ -19,6 +19,18 @@ const (
 	argonKeyLen      = 32
 )
 
+// argonSlots bounds how many argon2id derivations run at once. Each one
+// allocates argonMemoryKiB, so unbounded concurrent logins or sign-ups
+// (from many addresses, past the per-IP limit) could exhaust memory;
+// extra requests wait instead, within their request timeout.
+var argonSlots = make(chan struct{}, 2)
+
+func idKey(password, salt []byte, time, memory uint32, threads uint8, keyLen uint32) []byte {
+	argonSlots <- struct{}{}
+	defer func() { <-argonSlots }()
+	return argon2.IDKey(password, salt, time, memory, threads, keyLen)
+}
+
 // HashPassword derives a salted argon2id hash of password and returns it
 // as a single encoded string safe to store in users.password_hash.
 func HashPassword(password string) (string, error) {
@@ -28,7 +40,7 @@ func HashPassword(password string) (string, error) {
 		return "", fmt.Errorf("generate password salt: %w", err)
 	}
 
-	hash := argon2.IDKey(
+	hash := idKey(
 		[]byte(password),
 		salt,
 		argonIterations,
@@ -85,7 +97,7 @@ func VerifyPassword(encoded, password string) (bool, error) {
 		return false, nil
 	}
 
-	derivedHash := argon2.IDKey(
+	derivedHash := idKey(
 		[]byte(password),
 		salt,
 		iterations,

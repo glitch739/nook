@@ -316,8 +316,12 @@ func NewMux(deps Deps) http.Handler {
 		hub = events.NewHub()
 	}
 	// Long-lived stream: outside the timeout and gzip, like collab.
-	outer.Handle("GET /api/events", deps.Auth.RequireAuth(eventsHandler(hub)))
-	var handler http.Handler = gzipJSON(http.TimeoutHandler(notifyChanges(hub, mux), deps.RequestTimeout, "request timed out"))
+	outer.Handle("GET /api/events", deps.Auth.RequireAuth(eventsHandler(hub, deps.Auth)))
+	var api http.Handler = mux
+	if deps.CollabHub != nil {
+		api = recheckCollab(deps.CollabHub, mux)
+	}
+	var handler http.Handler = gzipJSON(http.TimeoutHandler(notifyChanges(hub, api), deps.RequestTimeout, "request timed out"))
 
 	// The collab WebSocket is long-lived, so it must bypass
 	// TimeoutHandler (which also can't hijack a connection).
@@ -350,7 +354,7 @@ func NewMux(deps Deps) http.Handler {
 // straight through the 30-request burst: the excess icons came back 429
 // and rendered as broken images, and the same flood starved real API
 // calls (/api/spaces, /api/groups) of their budget too. The earlier
-// "broken images in the picker" (DEVLOG 2026-09-08, blamed on the
+// "broken images in the picker" (2026-09-08, blamed on the
 // browser's per-origin connection limit) was this same 429 all along.
 // These files are served from memory with a one-year immutable
 // Cache-Control, so each is fetched at most once per browser; limiting

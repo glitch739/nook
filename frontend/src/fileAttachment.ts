@@ -67,7 +67,9 @@ export const FileAttachment = Node.create({
   },
 
   renderHTML({ node, HTMLAttributes }) {
-    const { href, filename, size } = node.attrs as { href: string; filename: string; size: number }
+    const { href: raw, filename, size } = node.attrs as { href: string; filename: string; size: number }
+    // Realtime updates and content_json writes skip parseHTML's check.
+    const href = isNookAttachmentUrl(raw) ? raw : ''
     return [
       'div',
       mergeAttributes(HTMLAttributes, {
@@ -85,13 +87,14 @@ export const FileAttachment = Node.create({
   // it downloads instead of just selecting the node.
   addNodeView() {
     return ({ node }) => {
-      const { href, filename, size } = node.attrs as { href: string; filename: string; size: number }
+      const { href: raw, filename, size } = node.attrs as { href: string; filename: string; size: number }
+      const href = isNookAttachmentUrl(raw) ? raw : ''
       const dom = document.createElement('div')
       dom.className = 'file-attachment'
       dom.contentEditable = 'false'
       const a = document.createElement('a')
       a.className = 'file-attachment-link'
-      a.href = href
+      if (href) a.href = href
       a.download = filename
       a.draggable = false
       const badge = document.createElement('span')
@@ -106,7 +109,7 @@ export const FileAttachment = Node.create({
       a.append(badge, name, meta)
       dom.append(a)
       // Read it in the browser where it can be (backend preview.go).
-      const preview = attachmentPreviewUrl(href, filename, /\.(pdf|png|jpe?g|gif|webp|txt|md|csv)$/i.test(filename))
+      const preview = href && attachmentPreviewUrl(href, filename, /\.(pdf|png|jpe?g|gif|webp|txt|md|csv)$/i.test(filename))
       if (preview) {
         const view = document.createElement('a')
         view.className = 'file-attachment-preview'

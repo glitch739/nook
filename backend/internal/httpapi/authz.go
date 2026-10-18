@@ -9,6 +9,7 @@ import (
 	"nook/internal/db"
 	"nook/internal/pages"
 	"nook/internal/permissions"
+	"nook/internal/spaces"
 )
 
 // authorizePageWith loads pageID with get and checks the caller holds at
@@ -20,7 +21,27 @@ import (
 // get decides how much of the page is read: GetMetaByID for the many
 // handlers that only need to know where the page lives, GetByID when
 // the handler actually serves the document.
+//
+// An archived page is read-only: anything above viewer answers 409
+// until it is restored (only restore and permanent delete use
+// authorizeArchivedPage instead).
 func authorizePageWith(
+	w http.ResponseWriter,
+	r *http.Request,
+	perm *permissions.Checker,
+	get func(context.Context, string) (pages.Page, error),
+	pageID, minRole string,
+) (pages.Page, bool) {
+	page, ok := authorizeAnyPage(w, r, perm, get, pageID, minRole)
+	if ok && page.ArchivedAt != nil && minRole != spaces.RoleViewer {
+		http.Error(w, "page is archived; restore it first", http.StatusConflict)
+		return pages.Page{}, false
+	}
+	return page, ok
+}
+
+// authorizeAnyPage is authorizePageWith without the archived check.
+func authorizeAnyPage(
 	w http.ResponseWriter,
 	r *http.Request,
 	perm *permissions.Checker,

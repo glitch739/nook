@@ -1,6 +1,6 @@
 # ADR 0004: Database pages — a second page kind for structured, tabular data
 
-Status: Accepted and implemented — 2026-09-20 (MVP through the deferred cover-image piece all built the same session; see DEVLOG 2026-09-20)
+Status: Accepted and implemented — 2026-09-20 (MVP through the deferred cover-image piece)
 
 ## Context
 
@@ -116,7 +116,7 @@ CREATE TABLE database_property_values (
   from the same column list, and the row's body rendered through the
   existing `Editor.tsx` — no new editor code.
 
-### Scope, in the user's own priority order
+### Scope, in priority order
 
 1. **MVP:** database page kind, `text`/`select`/`date` properties,
    table view, inline cell editing, user-editable status values
@@ -124,7 +124,7 @@ CREATE TABLE database_property_values (
    detail view reusing `Editor.tsx`.
 2. `person`/`number`/`checkbox` property types, if the MVP proves the
    shape works.
-3. **Deliberately last, per explicit request:** page cover
+3. **Deliberately last:** page cover
    images/banners. This needs file storage, which doesn't exist in
    Nook at all yet — it's the same missing piece as the "Attachments"
    line already on the ROADMAP (Phase 5), so cover images should ride
@@ -149,16 +149,10 @@ they're actually wanted, not designed against speculatively here.
   both kinds; only a new `internal/databases` (or similar) package owns
   properties/values, the same layering `internal/pages` already has
   relative to `internal/spaces`.
-- This is real feature-implementation work, not plumbing — per the
-  established collaboration split, the schema/API/skeleton above is
-  what gets pair-reviewed and then built together, not solo-implemented
-  outright.
 
 ## Implementation notes (2026-09-20)
 
-Explicitly re-requested solo-implemented outright, all three scope
-stages in one session — overriding the collaboration-split note above
-for this specific piece of work (see DEVLOG). What was built matches
+All three scope stages were built together. What was built matches
 this ADR closely, with the differences worth recording:
 
 - `internal/databases` (not a parenthetical maybe) is the package name;

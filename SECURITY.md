@@ -29,7 +29,11 @@ before that conversation happens.
   same computational cost) to resist username enumeration.
 - Registration mode is configurable (`NOOK_REGISTRATION`: `open` /
   `approval` / `invite` / `closed`, ADR 0005). Use `approval` or
-  `invite` for any internet-facing instance.
+  `invite` for any internet-facing instance. In `approval` mode a
+  sign-up for an address that already has an account gets the same
+  answer as a new one (the owner is emailed instead), so sign-up can't
+  be used to discover registered addresses. `open` mode logs a new
+  account in immediately and therefore can't hide this.
 - One-time links (email verification, password reset, invites) are
   single-use, expiring, and stored only as sha256 hashes. "Forgot
   password" always answers the same way and sends asynchronously, so it
@@ -55,9 +59,24 @@ before that conversation happens.
   admin's approval before they can log in, unless set otherwise).
 - `nook backup`: consistent database + uploads snapshots; the
   recommended deployment runs it daily.
-- Authorization is centralized, not scattered per-handler (in progress —
-  see `internal/permissions` in the roadmap): every space/page access is
-  meant to go through one membership check, not an ad hoc one per route.
+- Authorization is enforced on the server through one membership check
+  (`internal/permissions`) used by every space and page route; files,
+  database columns and cells are always looked up together with the
+  page they belong to. The full per-route matrix is in
+  [docs/AUTHORIZATION.md](docs/AUTHORIZATION.md). Archived pages are
+  read-only until restored.
+- Realtime editing: the WebSocket checks the origin and the page role
+  on connect; open connections are re-checked right after any change
+  that can remove access (member removed or demoted, page or space
+  archived or moved, account disabled, logout, session revoked,
+  password changed) and every 25 seconds as a backstop. Nothing a
+  removed user sends afterwards is stored. Presence (cursor) names are
+  set by the server from the account, not by the client.
+- Backups are verified when written: the database snapshot must pass
+  `PRAGMA integrity_check`, and every upload it refers to must be in
+  the archive, otherwise `nook backup` fails loudly.
+  `scripts/restore-drill.sh` restores a backup into a throwaway
+  instance and checks content, files and permissions.
 
 ## What's not implemented yet (see ROADMAP.md for the plan)
 
@@ -70,6 +89,36 @@ before that conversation happens.
   network in front. The recommended deployment
   ([docs/DEPLOY.md](docs/DEPLOY.md), ADR 0008) uses Cloudflare's edge
   through a tunnel for exactly this.
+
+## Verifying
+
+CI (`.github/workflows/ci.yml`) runs on every push and pull request:
+`go vet`, staticcheck, `go test -race` (including the cross-user,
+role-boundary, archive, session and realtime authorization tests in
+`backend/internal/httpapi`), govulncheck, frontend lint, typecheck,
+tests, build and `npm audit`, the Docker image for amd64 and arm64, and
+the backup restore drill. The same checks run locally:
+
+```sh
+cd backend && go vet ./... && go test ./... \
+  && go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+cd frontend && npx oxlint src && npm test && npm run build && npm audit
+docker build -t nook:test . && scripts/restore-drill.sh nook:test \
+  && scripts/failure-drill.sh nook:test
+```
+
+## Known limitations
+
+- `open` registration reveals whether an e-mail address already has an
+  account (see above); use `approval` or `invite` on the internet.
+- Any signed-in user can find out whether a username exists by
+  inviting it to a group they own, and is shown that account's display
+  name. Usernames are not treated as secrets inside one instance.
+- Group admins can change the role of, or remove, other admins of the
+  same group (owners are protected from admins).
+- Changing your own e-mail to an address that is taken reports the
+  conflict; it requires your current password and is rate-limited.
+- No TOTP yet (see above).
 
 ## Scope note
 

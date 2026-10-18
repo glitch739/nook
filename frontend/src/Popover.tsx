@@ -26,8 +26,8 @@ function computePosition(
 // document.body and positioned in fixed coordinates off the trigger's
 // own bounding rect -- escapes any scrollable/overflow-hidden ancestor
 // (the sidebar, a table cell) the way a plain position: absolute child
-// can't. Originally written once, inline, for IconPicker.tsx (see
-// DEVLOG 2026-09-08); pulled out here once the database-page work
+// can't. Originally written once, inline, for IconPicker.tsx
+// (2026-09-08); pulled out here once the database-page work
 // needed the identical positioning + outside-click-to-close behavior
 // for several more popovers (the create-page menu, cell editors, the
 // column-options editor) rather than copying it each time.

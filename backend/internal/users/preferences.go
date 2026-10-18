@@ -29,6 +29,12 @@ func (s *Store) Preferences(ctx context.Context, id string) (map[string]json.Raw
 	return prefs, nil
 }
 
+// MaxPreferencesSize bounds the stored object: each request is small, but
+// keys would otherwise pile up without limit.
+const MaxPreferencesSize = 64 << 10
+
+var ErrPreferencesTooLarge = errors.New("users: preferences too large")
+
 // MergePreferences sets the given top-level keys (a JSON null removes
 // one) and keeps the rest, so two devices saving different keys don't
 // overwrite each other. Returns the result.
@@ -48,8 +54,21 @@ func (s *Store) MergePreferences(ctx context.Context, id string, patch map[strin
 	if err != nil {
 		return nil, fmt.Errorf("users: merge preferences: %w", err)
 	}
+	// Removals stay allowed, so an oversized object can always shrink.
+	if len(out) > MaxPreferencesSize && addsData(patch) {
+		return nil, ErrPreferencesTooLarge
+	}
 	if err := s.exec(ctx, "set preferences", `UPDATE users SET preferences = ? WHERE id = ?;`, string(out), id); err != nil {
 		return nil, err
 	}
 	return prefs, nil
+}
+
+func addsData(patch map[string]json.RawMessage) bool {
+	for _, v := range patch {
+		if string(v) != "null" {
+			return true
+		}
+	}
+	return false
 }

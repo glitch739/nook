@@ -25,3 +25,6 @@
 .DS_Store
 *.swp
 .codegraph/
+
+# Secrets (deploy/.env holds the tunnel token and SMTP password)
+.env

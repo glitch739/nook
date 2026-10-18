@@ -96,7 +96,7 @@ func TestHubProtocol(t *testing.T) {
 	edits := make(chan string, 10)
 	hub := NewHub(store, Hooks{OnEdit: func(_ context.Context, userID, pageID string) { edits <- pageID }})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		hub.Serve(w, r, p.ID, u.ID, r.URL.Query().Get("ro") == "1", nil)
+		hub.Serve(w, r, p.ID, u.ID, "Anna", r.URL.Query().Get("ro") == "1", nil)
 	}))
 	defer srv.Close()
 
@@ -171,7 +171,7 @@ func TestInitHandoff(t *testing.T) {
 	p, _ := pages.NewStore(conn).Create(ctx, sp.ID, nil, "Doc", u.ID, pages.KindDocument)
 	hub := NewHub(NewStore(conn), Hooks{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		hub.Serve(w, r, p.ID, u.ID, false, nil)
+		hub.Serve(w, r, p.ID, u.ID, "Anna", false, nil)
 	}))
 	defer srv.Close()
 
@@ -202,7 +202,7 @@ func TestRevokedAccessCloses(t *testing.T) {
 	allowed.Store(true)
 	hub := NewHub(NewStore(conn), Hooks{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		hub.Serve(w, r, p.ID, u.ID, false, func(context.Context) bool { return allowed.Load() })
+		hub.Serve(w, r, p.ID, u.ID, "Anna", false, func(context.Context) bool { return allowed.Load() })
 	}))
 	defer srv.Close()
 

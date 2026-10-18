@@ -67,7 +67,7 @@ const liveEditors = new Map<string, TiptapEditor>()
 export const liveEditor = (pageId: string) => liveEditors.get(pageId)
 
 // A per-block drag handle + "turn into" menu (click a handle, retype the
-// block) was tried and pulled back out (see DEVLOG) -- it only ever
+// block) was tried and pulled back out -- it only ever
 // positioned one handle per *top-level* ProseMirror node, so a whole
 // bullet/task list got exactly one handle for the entire list, not one
 // per item, which isn't what "drag to reorder blocks" means in a

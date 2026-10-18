@@ -33,7 +33,7 @@ func TestSessionBudgetsAndIPCeiling(t *testing.T) {
 	}
 
 	for i := 0; i < 3; i++ {
-		if hit("alice") != 200 || hit("reka") != 200 {
+		if hit("alice") != 200 || hit("bob") != 200 {
 			t.Fatalf("request %d: a session's own budget should allow 3", i+1)
 		}
 	}

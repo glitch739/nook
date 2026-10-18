@@ -4,9 +4,11 @@ import (
 	"archive/tar"
 	"compress/gzip"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -102,4 +104,36 @@ func keys(m map[string][]byte) []string {
 		out = append(out, k)
 	}
 	return out
+}
+
+// A backup whose database refers to an upload that isn't on disk fails
+// loudly; with the file present it passes.
+func TestCreateReportsMissingUploads(t *testing.T) {
+	ctx := context.Background()
+	work := t.TempDir()
+	conn, err := db.Open(filepath.Join(work, "nook.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if err := db.Migrate(ctx, conn); err != nil {
+		t.Fatal(err)
+	}
+	// Only the image row matters here, not a whole user/space/page.
+	if _, err := conn.ExecContext(ctx, `PRAGMA foreign_keys = OFF;
+		INSERT INTO page_images (id, page_id, filename, mime_type, size_bytes, uploaded_by)
+		VALUES ('img-1', 'p', 'a.png', 'image/png', 3, 'u');`); err != nil {
+		t.Fatal(err)
+	}
+	uploads := filepath.Join(work, "uploads")
+	os.MkdirAll(uploads, 0o700)
+	out := filepath.Join(work, "backups")
+
+	if _, err := Create(ctx, conn, uploads, out, time.Now()); !errors.Is(err, ErrIncomplete) || !strings.Contains(err.Error(), "img-1") {
+		t.Fatalf("missing upload: err = %v, want ErrIncomplete naming img-1", err)
+	}
+	os.WriteFile(filepath.Join(uploads, "img-1"), []byte("png"), 0o600)
+	if _, err := Create(ctx, conn, uploads, out, time.Now().Add(time.Second)); err != nil {
+		t.Fatalf("complete backup: %v", err)
+	}
 }

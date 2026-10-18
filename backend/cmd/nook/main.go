@@ -72,6 +72,8 @@ func main() {
 	// not something to bake in here.
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	slog.SetDefault(logger)
+	// What still goes through the log package is log.Fatalf: log it as an error.
+	slog.SetLogLoggerLevel(slog.LevelError)
 
 	conn, err := db.Open(cfg.DBPath)
 	if err != nil {
@@ -233,7 +235,9 @@ func main() {
 	// accepting, let in-flight requests finish for a few seconds.
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
+	stopped := make(chan struct{})
 	go func() {
+		defer close(stopped)
 		<-stop
 		logger.Info("shutting down")
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -250,6 +254,10 @@ func main() {
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatalf("server: %v", err)
 	}
+	// ListenAndServe returns as soon as Shutdown starts; wait for it to
+	// finish draining requests before the process exits.
+	<-stopped
+	logger.Info("stopped")
 }
 
 // runBackup implements `nook backup [-dir DIR] [-keep N]`: a consistent
@@ -315,7 +323,7 @@ func bootstrapAdmin(ctx context.Context, userStore *users.Store, groupsStore *gr
 	}); err != nil {
 		return err
 	}
-	log.Printf("created initial admin user %q (with personal group and space)", cfg.AdminUsername)
+	slog.Info("created initial admin user (with personal group and space)", "username", cfg.AdminUsername)
 	return nil
 }
 

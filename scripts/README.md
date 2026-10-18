@@ -5,8 +5,7 @@ itself — nothing here is built or shipped, they're just dev conveniences.
 
 ## git-log.sh
 
-Dumps the commit history in a readable form, oldest first (same order as
-`docs/DEVLOG.md`, so the two read side by side easily).
+Dumps the commit history in a readable form, oldest first.
 
 ```bash
 scripts/git-log.sh          # hash, date, commit message
@@ -84,3 +83,27 @@ mouse drags). A new check goes into the suite of its area.
 Playwright emulates HTML5 drag-and-drop, so a passing HTML5 drag here
 does not prove a native one starts in Safari or Arc; that's why the tab
 bar and the board use pointer events, driven here with a real mouse.
+
+## restore-drill.sh
+
+Backup/restore drill on disposable data (never touches a real
+instance): starts a throwaway container from the given image, creates
+users, pages, a collection, a database row, an image and an attachment,
+runs `nook backup`, restores the archive into a second container and
+checks content, file checksums, permissions and database integrity.
+CI runs it on every change.
+
+```bash
+scripts/restore-drill.sh nook:test
+```
+
+## failure-drill.sh
+
+Failure-condition checks on throwaway containers: disk full, an upload
+cut off half way, a restart, Tika unreachable, an unwritable data
+directory and a corrupt database file, plus a check that the admin
+password never reaches the logs.
+
+```bash
+scripts/failure-drill.sh nook:test
+```

@@ -19,7 +19,8 @@ instance-level admin, no profile editing, no session management and no
 account disabling. Session IDs sit in the DB unhashed.
 
 This revises the roadmap's original "no public sign-up, no email
-required" goal at the user's request.
+required" goal: self-service sign-up and email-based recovery are
+needed once people outside one household use the instance.
 
 ## Decision
 

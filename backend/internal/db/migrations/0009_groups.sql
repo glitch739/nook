@@ -1,5 +1,5 @@
--- Groups: the new top tier above spaces (ADR-less decision, discussed
--- 2026-09-22/24 -- see DEVLOG). A group is the real invite/tenant
+-- Groups: the new top tier above spaces (decided 2026-09-22/24,
+-- without an ADR). A group is the real invite/tenant
 -- boundary for multi-user: inviting someone to a group gives them
 -- access to every space inside it, mirrored exactly on spaces'
 -- existing membership machinery (group_members looks just like

@@ -7,9 +7,9 @@ import (
 
 // A typical Outlook mail: encoded Hungarian headers, an HTML body in
 // iso-8859-2 quoted-printable, a cid: screenshot and a real attachment.
-const outlookMail = "From: =?utf-8?B?U3ppbMOhZ3lpIEfDoWJvcg==?= <gabor@example.hu>\r\n" +
+const outlookMail = "From: =?utf-8?B?UMOpbGRhIFDDqXRlcg==?= <peter@example.hu>\r\n" +
 	"To: Anna <anna@example.hu>, =?utf-8?Q?B=C3=A9la?= <bela@example.hu>\r\n" +
-	"Subject: =?utf-8?B?UkU6IE51dCBhbGFwYW55YWcgw6FyYXrDs3MgdMOhYmxh?=\r\n" +
+	"Subject: =?utf-8?B?UkU6IE1pbnRhIMOhcmFqw6FubGF0IHTDoWJsw6F6YXQ=?=\r\n" +
 	"Date: Mon, 31 Aug 2026 12:43:45 +0000\r\n" +
 	"MIME-Version: 1.0\r\n" +
 	"Content-Type: multipart/mixed; boundary=\"MIX\"\r\n" +
@@ -52,10 +52,10 @@ func TestParse_OutlookMail(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.Subject != "RE: Nut alapanyag árazós tábla" {
+	if m.Subject != "RE: Minta árajánlat táblázat" {
 		t.Errorf("Subject = %q", m.Subject)
 	}
-	if m.From != "Szilágyi Gábor <gabor@example.hu>" {
+	if m.From != "Példa Péter <peter@example.hu>" {
 		t.Errorf("From = %q", m.From)
 	}
 	if m.To != "Anna <anna@example.hu>, Béla <bela@example.hu>" {

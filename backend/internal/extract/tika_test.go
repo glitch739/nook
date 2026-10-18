@@ -112,8 +112,8 @@ func TestCapText_CutsAtRuneBoundary(t *testing.T) {
 }
 
 func TestParseRmeta_MailHeaderIsSearchable(t *testing.T) {
-	res, err := parseRmeta([]byte(`[{"Content-Type":"message/rfc822","dc:title":"RE: Nut alapanyag árazós tábla",
-		"message:from":"Szilágyi Gábor <gabor@example.hu>","message:to":["Anna <anna@example.hu>","Béla <bela@example.hu>"],
+	res, err := parseRmeta([]byte(`[{"Content-Type":"message/rfc822","dc:title":"RE: Minta árajánlat táblázat",
+		"message:from":"Példa Péter <peter@example.hu>","message:to":["Anna <anna@example.hu>","Béla <bela@example.hu>"],
 		"tk:content":"<html><body><p>Sziasztok!</p></body></html>"},
 		{"Content-Type":"image/png","tk:embedded-resource-path":"/image001.png","tk:content":"<html><body></body></html>"}]`))
 	if err != nil {
@@ -122,7 +122,7 @@ func TestParseRmeta_MailHeaderIsSearchable(t *testing.T) {
 	if len(res.Chunks) != 2 {
 		t.Fatalf("chunks = %+v, want header + body (the empty image adds nothing)", res.Chunks)
 	}
-	want := "Subject: RE: Nut alapanyag árazós tábla\nFrom: Szilágyi Gábor <gabor@example.hu>\nTo: Anna <anna@example.hu>, Béla <bela@example.hu>"
+	want := "Subject: RE: Minta árajánlat táblázat\nFrom: Példa Péter <peter@example.hu>\nTo: Anna <anna@example.hu>, Béla <bela@example.hu>"
 	if res.Chunks[0].Text != want {
 		t.Errorf("header chunk = %q, want %q", res.Chunks[0].Text, want)
 	}

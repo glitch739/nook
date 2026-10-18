@@ -210,7 +210,7 @@ function ColumnHeader({
           <td> given display: flex directly stops participating in the
           table's own row-height/cell-box algorithm the way its plain
           table-cell siblings do, which is exactly what caused the row
-          misalignment fixed earlier this session (.db-td-title-inner
+          misalignment fixed on 2026-09-08 (.db-td-title-inner
           in DatabaseView.css carries the same note). */}
       <div className="db-th-inner">
         <span

@@ -13,6 +13,7 @@ import (
 	"compress/gzip"
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -21,6 +22,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	_ "modernc.org/sqlite" // checkSnapshot opens the copy
 )
 
 const filePrefix = "nook-backup-"
@@ -29,19 +32,45 @@ const filePrefix = "nook-backup-"
 // nook.db and uploads/..., and returns its path. The file is written
 // under a temporary name and renamed only once complete, so a crash
 // never leaves a truncated archive that looks like a real backup.
+//
+// Every backup is checked before it counts: the snapshot must pass
+// PRAGMA integrity_check, and every upload the snapshot refers to must
+// be in the archive. A file deleted between the snapshot and the copy
+// (a replaced cover) gets one retry; if files are still missing the
+// archive is kept but Create returns ErrIncomplete, so the run fails
+// loudly instead of leaving a recovery point that silently lacks files.
 func Create(ctx context.Context, conn *sql.DB, uploadsDir, dir string, now time.Time) (string, error) {
+	path, missing, err := create(ctx, conn, uploadsDir, dir, now)
+	if err == nil && len(missing) > 0 {
+		os.Remove(path)
+		path, missing, err = create(ctx, conn, uploadsDir, dir, now)
+	}
+	if err == nil && len(missing) > 0 {
+		return path, fmt.Errorf("%w: %s lacks %d referenced upload(s), e.g. %s", ErrIncomplete, path, len(missing), missing[0])
+	}
+	return path, err
+}
+
+// ErrIncomplete: the archive was written but lacks files the database refers to.
+var ErrIncomplete = errors.New("backup incomplete")
+
+func create(ctx context.Context, conn *sql.DB, uploadsDir, dir string, now time.Time) (string, []string, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", fmt.Errorf("backup dir: %w", err)
+		return "", nil, fmt.Errorf("backup dir: %w", err)
 	}
 	tmpDir, err := os.MkdirTemp(dir, ".tmp-")
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	defer os.RemoveAll(tmpDir)
 
 	dbCopy := filepath.Join(tmpDir, "nook.db")
 	if _, err := conn.ExecContext(ctx, `VACUUM INTO ?;`, dbCopy); err != nil {
-		return "", fmt.Errorf("snapshot database: %w", err)
+		return "", nil, fmt.Errorf("snapshot database: %w", err)
+	}
+	referenced, err := checkSnapshot(ctx, dbCopy)
+	if err != nil {
+		return "", nil, err
 	}
 
 	// Local time (the container's TZ, Europe/Budapest in the shipped
@@ -53,14 +82,15 @@ func Create(ctx context.Context, conn *sql.DB, uploadsDir, dir string, now time.
 	partial := filepath.Join(tmpDir, name)
 	f, err := os.OpenFile(partial, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	gz := gzip.NewWriter(f)
 	tw := tar.NewWriter(gz)
 
+	archived := map[string]bool{}
 	if err := addFile(tw, dbCopy, "nook.db"); err != nil {
 		f.Close()
-		return "", err
+		return "", nil, err
 	}
 	if uploadsDir != "" {
 		if _, err := os.Stat(uploadsDir); err == nil {
@@ -72,34 +102,72 @@ func Create(ctx context.Context, conn *sql.DB, uploadsDir, dir string, now time.
 				if err != nil {
 					return err
 				}
+				archived[filepath.ToSlash(rel)] = true
 				return addFile(tw, path, filepath.ToSlash(filepath.Join("uploads", rel)))
 			})
 			if err != nil {
 				f.Close()
-				return "", fmt.Errorf("archive uploads: %w", err)
+				return "", nil, fmt.Errorf("archive uploads: %w", err)
 			}
 		}
 	}
 
 	if err := tw.Close(); err != nil {
 		f.Close()
-		return "", err
+		return "", nil, err
 	}
 	if err := gz.Close(); err != nil {
 		f.Close()
-		return "", err
+		return "", nil, err
 	}
 	if err := f.Sync(); err != nil {
 		f.Close()
-		return "", err
+		return "", nil, err
 	}
 	if err := f.Close(); err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if err := os.Rename(partial, final); err != nil {
-		return "", err
+		return "", nil, err
 	}
-	return final, nil
+	var missing []string
+	for _, id := range referenced {
+		if !archived[id] {
+			missing = append(missing, id)
+		}
+	}
+	return final, missing, nil
+}
+
+// checkSnapshot verifies the database copy and returns the upload file
+// names (asset IDs) it refers to.
+func checkSnapshot(ctx context.Context, path string) ([]string, error) {
+	snap, err := sql.Open("sqlite", "file:"+path+"?mode=ro")
+	if err != nil {
+		return nil, err
+	}
+	defer snap.Close()
+	var result string
+	if err := snap.QueryRowContext(ctx, `PRAGMA integrity_check;`).Scan(&result); err != nil || result != "ok" {
+		return nil, fmt.Errorf("snapshot integrity check: %q %v", result, err)
+	}
+	rows, err := snap.QueryContext(ctx, `
+		SELECT id FROM page_covers UNION ALL
+		SELECT id FROM page_images UNION ALL
+		SELECT id FROM page_attachments;`)
+	if err != nil {
+		return nil, fmt.Errorf("snapshot uploads: %w", err)
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }
 
 func addFile(tw *tar.Writer, path, name string) error {
@@ -116,7 +184,9 @@ func addFile(tw *tar.Writer, path, name string) error {
 	if err := tw.WriteHeader(hdr); err != nil {
 		return err
 	}
-	_, err = io.Copy(tw, f)
+	// Exactly the size in the header: a file still growing (an upload in
+	// progress) would otherwise fail the whole backup with ErrWriteTooLong.
+	_, err = io.CopyN(tw, f, info.Size())
 	return err
 }
 

@@ -62,8 +62,7 @@ const (
 )
 
 // DefaultDocumentIcon / DefaultDatabaseIcon are what a new page starts
-// with (lucide icons since 2026-10-02, at the user's request, instead of
-// the 📄 emoji). Create always writes one explicitly, so the column's
+// with (lucide icons since 2026-10-02, instead of the 📄 emoji). Create always writes one explicitly, so the column's
 // old DEFAULT '📄' (migration 0002) is never what a new page gets, and
 // existing pages keep whatever icon they already have. Frontend mirror:
 // DEFAULT_ICON in pageIcon.ts.

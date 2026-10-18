@@ -26,19 +26,28 @@ services:
       # Only the tunnel container below may set X-Forwarded-For, so logs,
       # rate limits and account lockouts see real client IPs.
       NOOK_TRUSTED_PROXIES: 172.31.80.10
+      GOMEMLIMIT: 400MiB
     volumes:
       - ./data:/data
     ports:
-      # LAN access: "8080" (all interfaces). Once the tunnel is the way
-      # in, set NOOK_PUBLISH=127.0.0.1:8080 in .env so only this machine
-      # can reach Nook directly. Note: Docker-published ports bypass ufw.
-      - "${NOOK_PUBLISH:-8080}:8080"
+      # Only this machine by default: with the tunnel, every other client
+      # must come through Cloudflare Access, and Docker-published ports
+      # bypass ufw. For LAN use without the tunnel, set NOOK_PUBLISH=8080
+      # in .env (all interfaces).
+      - "${NOOK_PUBLISH:-127.0.0.1:8080}:8080"
     # Container hardening: read-only filesystem except /data and /tmp,
     # no Linux capabilities, no privilege escalation.
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+    # Measured (docs/DEPLOY.md, "Resource limits"): ~10 MiB idle, 324 MiB
+    # peak with 20 parallel logins (password hashing), 4 parallel 25 MB
+    # uploads, ZIP exports and previews. GOMEMLIMIT makes the Go runtime
+    # collect garbage harder before the kernel limit is ever reached.
+    mem_limit: 512m
+    pids_limit: 256
+    stop_grace_period: 15s
     networks:
       nook:
         ipv4_address: 172.31.80.20
@@ -71,13 +80,17 @@ services:
   # Cloudflare Tunnel (ADR 0008). Off until a tunnel token is in .env:
   #   docker compose --profile tunnel up -d
   cloudflared:
-    image: cloudflare/cloudflared:latest
+    # Pinned: a new cloudflared release is a deliberate update (DEPLOY.md,
+    # "Upgrading"), not something pulled in by a restart.
+    image: cloudflare/cloudflared:2026.9.3@sha256:072c067d25ccbe61d46e18f0d0723255f2bb5304f7317caa95b27031520ff92c
     profiles: [tunnel]
     restart: unless-stopped
     command: tunnel --no-autoupdate run
     environment:
       TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
     depends_on: [nook]
+    mem_limit: 256m
+    pids_limit: 128
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

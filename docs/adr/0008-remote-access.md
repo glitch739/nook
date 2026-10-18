@@ -4,21 +4,29 @@ Status: Accepted — 2026-10-02
 
 ## Context
 
-Until now Nook was reachable only on the home LAN
-(`http://<server-ip>:8080`). The user decided (2026-10-02) that this
-blocks real use: notes you can't reach from your phone away from home
-aren't worth writing. Nook goes on the internet now, ahead of the
-Raspberry Pi / Docker steps in ROADMAP Phase 6, with "every reasonable
-security step" taken first.
+Until 2026-10-02 Nook was reachable only on the home LAN
+(`http://<server-ip>:8080`).
 
-Constraints from earlier decisions:
+**Requirement:** notes must be reachable from a phone or laptop away
+from home, through an ordinary browser, without installing anything on
+the device. A notes app that only works on one network is not usable
+day to day.
 
-- Single process, no extra services in the app itself (ADR 0001).
-- A volumetric DDoS can't be stopped by app code; a CDN/edge must sit
-  in front before any public domain (ROADMAP, "Security posture").
-- The server is a home machine. Exposing the home IP or opening router
-  ports widens the attack surface to the whole box (SSH, other
-  services) and to the home network behind it.
+**Security requirements that come with it:**
+
+- No inbound port on the home router and no published home IP: an
+  exposed home server widens the attack surface to the whole machine
+  (SSH, other services) and the network behind it.
+- An edge network in front that absorbs volumetric attacks, which no
+  application code can do (ROADMAP, "Security posture").
+- Two independent gates: an identity check before anyone reaches the
+  app, and Nook's own login behind it, so a weakness in one does not
+  open the other.
+- The app itself hardened for internet exposure before it is exposed,
+  not afterwards.
+
+Constraint from earlier decisions: single process, no extra services
+in the app itself (ADR 0001).
 
 ## Options considered
 
@@ -30,8 +38,8 @@ Constraints from earlier decisions:
 2. **VPN only (Tailscale / WireGuard).** The safest: nothing is public
    at all. But every device needs the VPN app connected, it doesn't
    work from a borrowed computer, and sharing with a non-technical
-   person means installing and explaining a VPN. It also isn't the
-   "Nook on the internet" the user asked for.
+   person means installing and explaining a VPN. It fails the
+   "ordinary browser, nothing installed" requirement.
 3. **Cloudflare Tunnel + Cloudflare Access.** `cloudflared` on the
    server makes an *outbound* connection to Cloudflare; the edge serves
    `https://notes.<domain>` and forwards through it. No router port, no
@@ -49,8 +57,7 @@ Option 3. Concretely (full steps in [docs/DEPLOY.md](../DEPLOY.md)):
   escalation; data in `~/applications/nook/data`. Its port is
   published on `127.0.0.1` only, since Docker-published ports bypass
   ufw. (First drafted as a systemd service; switched to Docker the
-  same day at the user's request: source in `~/src/nook`, the running
-  instance in `~/applications/nook`.)
+  same day so the running instance is separate from the source tree.)
 - `cloudflared` runs as a second container in the same compose project
   and reaches Nook as `http://nook:8080`; Nook trusts
   `X-Forwarded-For` only from its fixed address.
@@ -114,11 +121,14 @@ App-side changes made for this (all on by default where it's safe):
 
 ## Amendment — 2026-10-02: approval instead of invite-only
 
-Changed at the user's request the same evening: sign-ups on a public
-instance default to `approval`, not `invite`. Anyone can register; the
+Sign-ups on a public instance default to `approval`, not `invite`. Anyone can register; the
 account stays "awaiting approval" and cannot log in until an admin
 approves (or rejects) it. Admins see a "N waiting" badge in the tab bar
 (polled every minute and on window focus) that opens Settings → Users.
-The user's reasoning: invite links are friction, and with Cloudflare
-Access in front only allow-listed emails reach the sign-up form at all.
+Rationale: invite links add friction for every new person, and with
+Cloudflare Access in front only allow-listed emails reach the sign-up
+form at all. Since 2026-10-18 a sign-up for an address that already has
+an account gets the same answer as a new one (the owner is emailed
+instead), so approval mode does not reveal which addresses have
+accounts even without Access in front.
 

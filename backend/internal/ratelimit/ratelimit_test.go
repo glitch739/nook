@@ -56,6 +56,8 @@ func TestLimiter_KeysAreIndependent(t *testing.T) {
 }
 
 func TestLimiter_EvictsStaleEntries(t *testing.T) {
+	defer func(old time.Duration) { sweepEvery = old }(sweepEvery)
+	sweepEvery = 10 * time.Millisecond
 	l := New(rate.Limit(100), 5, 20*time.Millisecond)
 
 	l.Allow("stale")

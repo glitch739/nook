@@ -1,6 +1,9 @@
 package auth
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 // These define "done" for password.go — once HashPassword/VerifyPassword
 // are implemented, `go test ./internal/auth/...` should pass.
@@ -50,5 +53,32 @@ func TestHashPassword_SaltsAreUnique(t *testing.T) {
 	}
 	if a == b {
 		t.Fatal("two hashes of the same password are identical — salt is not being randomized")
+	}
+}
+
+// Hashing waits for a free slot, so concurrent logins can't each claim
+// argonMemoryKiB at once.
+func TestPasswordHashingIsBounded(t *testing.T) {
+	for range cap(argonSlots) {
+		argonSlots <- struct{}{}
+	}
+	done := make(chan struct{})
+	go func() {
+		HashPassword("waits-for-a-slot")
+		close(done)
+	}()
+	select {
+	case <-done:
+		t.Fatal("hashed while every slot was taken")
+	case <-time.After(200 * time.Millisecond):
+	}
+	<-argonSlots
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("did not hash after a slot was freed")
+	}
+	for range cap(argonSlots) - 1 {
+		<-argonSlots
 	}
 }
