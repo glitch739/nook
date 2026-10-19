@@ -1,0 +1,45 @@
+/* 11 presets + the custom swatch = 12, laid out as two even rows of 6. */
+.select-color-picker {
+  display: grid;
+  grid-template-columns: repeat(6, 1.15rem);
+  gap: 0.5rem 0.6rem;
+  padding: 0.45rem 0.3rem 0.55rem 1.25rem;
+}
+
+.select-color-choice,
+.select-color-custom {
+  width: 1.15rem;
+  height: 1.15rem;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  cursor: pointer;
+  transition: transform 0.1s ease;
+}
+
+.select-color-choice:hover,
+.select-color-custom:hover {
+  transform: scale(1.15);
+}
+
+.select-color-choice.is-current,
+.select-color-custom.is-current {
+  box-shadow: 0 0 0 2px var(--surface-solid), 0 0 0 3.5px var(--text);
+}
+
+/* "Custom color": a rainbow swatch with the native color input laid
+   invisibly over it, so a click opens the OS picker. */
+.select-color-custom {
+  position: relative;
+  overflow: hidden;
+  background: conic-gradient(#f87171, #fbbf24, #4ade80, #38bdf8, #c084fc, #f87171);
+}
+
+.select-color-custom input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}

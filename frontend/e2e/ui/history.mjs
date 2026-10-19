@@ -59,5 +59,31 @@ export async function run(type) {
   await mention.click()
   await page.waitForSelector('.backlinks button')
   check('click opens it, and it lists the source', (await page.locator('.backlinks button').innerText()).includes('Source'))
+
+  // Highlighter: the text color follows the chosen background.
+  await s.mk('Marked')
+  await page.reload()
+  await page.waitForSelector('.sidebar .page-row')
+  await s.open('Marked')
+  await editor().click()
+  await page.keyboard.type('mark me')
+  await page.keyboard.press('Shift+Home')
+  const highlight = (color) => async () => {
+    await page.locator('.toolbar button[title^="Highlight"]').click()
+    await page.locator(`.popover-panel .select-color-choice[aria-label="Color ${color}"]`).click()
+  }
+  const markColor = () => editor().locator('mark').evaluate((m) => getComputedStyle(m).color).catch(() => '')
+  await highlight('#fde047')()
+  check('yellow highlight gets black text', (await until(markColor)) === 'rgb(0, 0, 0)')
+  await highlight('#1e3a8a')()
+  check('dark blue highlight gets white text', (await markColor()) === 'rgb(255, 255, 255)')
+  await page.reload()
+  check('the highlight is saved', (await until(markColor)) === 'rgb(255, 255, 255)')
+  await editor().click()
+  await page.keyboard.press('End')
+  await page.keyboard.press('Shift+Home')
+  await page.locator('.toolbar button[title^="Highlight"]').click()
+  await page.locator('.popover-panel .highlight-none').click()
+  check('No highlight removes it', (await editor().locator('mark').count()) === 0)
   await s.done()
 }

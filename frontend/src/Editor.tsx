@@ -16,6 +16,9 @@ import TableMenu from './TableMenu'
 import { ImageUpload, NookImage, pickFiles, pickImages } from './imageUpload'
 import { FileAttachment } from './fileAttachment'
 import PageMention from './PageMention'
+import { HIGHLIGHT_COLORS, NookHighlight } from './highlight'
+import ColorChoices from './ColorChoices'
+import Popover from './Popover'
 import './Editor.css'
 
 // `common` is lowlight's curated ~35-language bundle (see
@@ -58,6 +61,7 @@ export function contentExtensions(pageId: string) {
     FileAttachment,
     ImageUpload.configure({ pageId }),
     PageMention,
+    NookHighlight,
   ]
 }
 
@@ -99,6 +103,53 @@ function ToolbarButton({
     >
       {children}
     </button>
+  )
+}
+
+// The highlighter: select text, pick a color. The text color on top is
+// worked out from the background (highlight.ts), not picked here.
+function HighlightButton({ editor, disabled }: { editor: TiptapEditor; disabled: boolean }) {
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null)
+  const current = (editor.getAttributes('highlight').color as string | undefined) ?? ''
+  return (
+    <>
+      <button
+        type="button"
+        disabled={disabled}
+        aria-pressed={editor.isActive('highlight')}
+        aria-haspopup="true"
+        aria-expanded={!!anchor}
+        title="Highlight (Ctrl+Shift+H)"
+        className={editor.isActive('highlight') ? 'toolbar-btn active' : 'toolbar-btn'}
+        onClick={(e) => setAnchor(anchor ? null : e.currentTarget)}
+      >
+        <span className="toolbar-highlight-icon" style={{ background: current || HIGHLIGHT_COLORS[0] }}>
+          A
+        </span>
+      </button>
+      {anchor && (
+        <Popover anchorEl={anchor} width={220} onClose={() => setAnchor(null)}>
+          <ColorChoices
+            color={current}
+            colors={HIGHLIGHT_COLORS}
+            onPick={(color, done) => {
+              editor.chain().focus().setHighlight({ color }).run()
+              if (done) setAnchor(null)
+            }}
+          />
+          <button
+            type="button"
+            className="highlight-none"
+            onClick={() => {
+              editor.chain().focus().unsetHighlight().run()
+              setAnchor(null)
+            }}
+          >
+            No highlight
+          </button>
+        </Popover>
+      )}
+    </>
   )
 }
 
@@ -293,6 +344,7 @@ function CollabEditor({ provider }: { provider: CollabProvider }) {
         >
           <code className="toolbar-inline-code">`x`</code>
         </ToolbarButton>
+        <HighlightButton editor={editor} disabled={!editable} />
         <ToolbarButton
           disabled={!editable}
           onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}
