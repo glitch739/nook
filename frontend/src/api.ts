@@ -193,8 +193,16 @@ export interface DatabaseTable {
 // sentence that says what to do.
 const RATE_LIMITED = 'Too many requests in a short time. Wait a few seconds and try again.'
 
+// A 401 outside /api/auth/ means the session ended (expired or revoked
+// elsewhere): reload, which lands on the login screen. Unsaved edits
+// wait in IndexedDB (offlineEdits.ts) and go out after the next login.
+function reloadIfSessionLost(res: Response) {
+  if (res.status === 401 && !new URL(res.url).pathname.startsWith('/api/auth/')) location.reload()
+}
+
 async function parseJSONOrThrow<T>(res: Response): Promise<T> {
   if (!res.ok) {
+    reloadIfSessionLost(res)
     if (res.status === 429) throw new Error(RATE_LIMITED)
     const text = await res.text()
     throw new Error(text || `request failed: ${res.status}`)
@@ -211,6 +219,7 @@ async function send<T = void>(method: string, url: string, body?: unknown): Prom
     body: body === undefined ? undefined : JSON.stringify(body),
   })
   if (!res.ok) {
+    reloadIfSessionLost(res)
     if (res.status === 429) throw new Error(RATE_LIMITED)
     const text = (await res.text()).trim()
     throw new Error(text || `request failed: ${res.status}`)

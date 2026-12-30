@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"nook/internal/dbtest"
 	"nook/internal/users"
@@ -55,6 +56,11 @@ func TestLoginHandler_Success(t *testing.T) {
 	}
 	if !cookies[0].HttpOnly {
 		t.Error("session cookie is not HttpOnly")
+	}
+	// Must outlive SessionTTL: the server slides the session's expiry but
+	// never re-sends the cookie.
+	if left := time.Until(cookies[0].Expires); left < SessionMaxLifetime-time.Minute {
+		t.Errorf("cookie expires in %v, want about %v", left, SessionMaxLifetime)
 	}
 
 	var resp UserInfo

@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"time"
 
 	"nook/internal/db"
 	"nook/internal/httpx"
@@ -197,7 +198,11 @@ func (h *Handler) StartSession(w http.ResponseWriter, r *http.Request, user user
 		HttpOnly: true,
 		Secure:   h.SecureCookies,
 		SameSite: http.SameSiteLaxMode,
-		Expires:  session.ExpiresAt,
+		// The hard cap, not session.ExpiresAt: the server slides the
+		// session's expiry on use but never re-sends the cookie, so a
+		// 30-day cookie logged active users out. The server still
+		// enforces both limits.
+		Expires: time.Now().Add(SessionMaxLifetime),
 	})
 	return true
 }

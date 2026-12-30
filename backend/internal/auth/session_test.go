@@ -108,3 +108,37 @@ func TestSessionStore_MaxLifetime(t *testing.T) {
 		t.Fatalf("aged-out session row still present (n=%d, err=%v)", n, err)
 	}
 }
+
+func TestSessionStore_CreateSweepsExpired(t *testing.T) {
+	conn := dbtest.New(t)
+	user := newTestUser(t, conn)
+	store := NewSessionStore(conn)
+	ctx := context.Background()
+
+	stale, err := store.Create(ctx, user.ID)
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	past := time.Now().UTC().Add(-time.Hour).Format(time.RFC3339Nano)
+	if _, err := conn.ExecContext(ctx, `UPDATE sessions SET expires_at = ? WHERE id = ?;`, past, stale.ID); err != nil {
+		t.Fatalf("expire session: %v", err)
+	}
+	fresh, err := store.Create(ctx, user.ID)
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	var ids []string
+	rows, err := conn.QueryContext(ctx, `SELECT id FROM sessions;`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		rows.Scan(&id)
+		ids = append(ids, id)
+	}
+	if len(ids) != 1 || ids[0] != fresh.ID {
+		t.Fatalf("sessions = %v, want only the fresh one %s", ids, fresh.ID)
+	}
+}

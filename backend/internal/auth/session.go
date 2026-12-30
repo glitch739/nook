@@ -87,6 +87,12 @@ func (s *SessionStore) CreateWithMeta(ctx context.Context, userID, userAgent, ip
 	expiresAt := time.Now().UTC().Add(SessionTTL)
 	now := nowStr()
 
+	// Get only drops an expired row when its cookie comes back, which an
+	// abandoned one never does; sweep them here (logins are rare).
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE expires_at < ?;`, now); err != nil {
+		return Session{}, fmt.Errorf("create session: %w", err)
+	}
+
 	_, err = s.db.ExecContext(ctx,
 		`INSERT INTO sessions (id, user_id, expires_at, last_seen_at, user_agent, ip) VALUES (?, ?, ?, ?, ?, ?);`,
 		id, userID, expiresAt.Format(time.RFC3339Nano), now, userAgent, ip)
